@@ -1,6 +1,6 @@
 # Resume ranker
 
-Ranks PDF resumes against a job description, shows the top 15, and quotes the evidence behind every score. Everything runs on your own computer.
+Ranks PDF and Word resumes (.docx and .doc) against a job description, shows the top 15, and quotes the evidence behind every score. Everything runs on your own computer.
 
 ## Run it
 
@@ -21,7 +21,7 @@ The first run downloads two small models (about 220 MB). Put resumes in `resumes
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the diagram, the design decisions and the measured results.
 
 ```
-PDF -> text (OCR for scans, hidden text dropped) -> sections, years, education -> blinding -> passages
+PDF or Word -> text (OCR for scans, hidden text dropped) -> sections, years, education -> blinding -> passages
 Job description -> editable checklist: must have / important / nice to have, minimum years, minimum education
 Your filters -> keyword + meaning search picks the closest 120 -> each requirement scored against its best passages -> top 15
 Optional: a local Ollama model writes a summary from the quoted evidence
@@ -29,7 +29,8 @@ Optional: a local Ollama model writes a summary from the quoted evidence
 
 | File | Job |
 |---|---|
-| `ranker/extract.py` | Reads PDFs, OCR, hidden-text check |
+| `ranker/extract.py` | Reads PDFs, OCR, hidden-text check, picks the right reader |
+| `ranker/word.py` | Reads .docx and .doc without needing Word |
 | `ranker/parse.py` | Sections, years of experience, education, passages |
 | `ranker/redact.py` | Removes identity details before any model runs |
 | `ranker/jd.py` | Turns a job description into a checklist, flags exclusionary wording |

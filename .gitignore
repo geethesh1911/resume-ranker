@@ -5,6 +5,9 @@ __pycache__/
 .venv/
 venv/
 *.pdf
+*.doc
+*.docx
+!tests/data/*
 *.zip
 .env
 .streamlit/secrets.toml

@@ -5,7 +5,7 @@ import re
 from datetime import date
 from pathlib import Path
 
-from .extract import extract_pdf
+from .extract import extract
 from .parse import parse_resume
 from .redact import LANGUAGES
 from .search import Index, Query, rank
@@ -38,7 +38,7 @@ def name_swap_test(docs: list[dict], query: Query) -> list[dict]:
     # If the job asks for a language, speaking it is a real qualification and has to stay constant.
     asks_language = any(re.search(rf"\b{l}\b", str(r["requirement"]), re.I) for l in LANGUAGES for r in query.requirements)
     for d in docs:
-        ex = extract_pdf(Path(d["path"]).read_bytes())
+        ex = extract(Path(d["path"]).read_bytes())
         if ex["status"] != "ok":
             continue
         for p in PROFILES:

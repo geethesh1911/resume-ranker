@@ -1,5 +1,7 @@
 streamlit>=1.50
 pymupdf>=1.24
+lxml>=5.0
+olefile>=0.47
 sentence-transformers>=5.0
 torch>=2.4
 scikit-learn>=1.4

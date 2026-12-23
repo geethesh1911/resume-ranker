@@ -21,6 +21,8 @@ def folder(tmp_path_factory):
         for p in sorted((SAMPLE / pool).glob("*.pdf"))[:12]:
             shutil.copy(p, d / pool)
     (d / "broken.pdf").write_bytes(b"not a pdf")
+    for name in ("resume.docx", "sidebar.doc"):
+        shutil.copy(ROOT / "tests" / "data" / name, d / "ACCOUNTANT")
     return d
 
 
@@ -42,6 +44,8 @@ def test_full_run(folder):
     table = next(d.value for d in at.dataframe if "Match" in d.value)
     assert len(table) == 15 and list(table["Match"]) == sorted(table["Match"], reverse=True)
     assert all(str(c).startswith("C-") for c in table["Candidate"])                  # blind by default
+    words = [r for r in at.session_state["run"]["out"]["results"] if r["doc"]["file"] in ("resume.docx", "sidebar.doc")]
+    assert len(words) == 2                                                           # Word files are ranked too
     at.session_state["view"] = "Left out"
     at.run()
     assert any("Not a PDF" in str(d.value.values) for d in at.dataframe if "Reason" in d.value)
@@ -63,4 +67,4 @@ def test_missing_folder_and_empty_folder(tmp_path):
     at = start(tmp_path)
     next(s for s in at.selectbox if s.label == "Or try an example").select("Chef").run()
     button(at, "Rank resumes").click().run()
-    assert any("no PDF files" in e.value for e in at.error) and not at.exception
+    assert any("no PDF or Word files" in e.value for e in at.error) and not at.exception

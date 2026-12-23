@@ -5,7 +5,7 @@ The ranker compares each resume with the requirements in a job description, scor
 ```mermaid
 flowchart TD
     subgraph Indexing["Indexing: once per resume, then cached"]
-        A[PDF resumes] --> B["Extract text: PyMuPDF, OCR for scans, hidden text dropped"]
+        A[PDF and Word resumes] --> B["Extract text: PyMuPDF or Word reader, OCR for scans, hidden text dropped"]
         B --> C["Parse: sections, years of experience, education"]
         C --> D["Blind: remove names, contacts, dates, schools and similar"]
         D --> E["Split into passages of about 50 words"]
@@ -36,13 +36,15 @@ flowchart TD
 
 | Step | What happens | Why |
 |---|---|---|
-| Extract | PyMuPDF reads the text. Pages without text go through RapidOCR. Text that is invisible on the rendered page is dropped. | Scans still get read, and white-on-white keyword stuffing earns nothing. |
+| Extract | PyMuPDF reads PDFs, and `ranker/word.py` reads .docx and .doc files directly. Scans go through RapidOCR. Text a reader cannot see is dropped. | Scans still get read, and white-on-white keyword stuffing earns nothing. |
 | Parse | Finds sections, merges overlapping jobs into years of experience, and reads the highest education level. | These feed the filters and the score. Values that cannot be read are marked unknown. |
 | Blind | Removes identity details before any model sees the text. | A model cannot react to a name it never receives. |
 | Passages | Splits text into pieces of about 50 words that keep their section. | A short passage gives a precise match and a readable quote. |
 | Cache | Stores results by file content in `.cache/index.db`. | Unchanged resumes are not processed again, and exact duplicates are caught. |
 
 Extraction runs in a separate process because PyMuPDF is not thread-safe. Unreadable files are listed in the dashboard with the reason.
+
+Word files are opened without Word, so macros never run. The reader skips deleted tracked changes, hidden text, and text that is tiny or the same colour as its background. Sometimes the background cannot be worked out, for example white text in a coloured shape. That text is kept and flagged for a person to check, because dropping it could hurt an honest candidate.
 
 ## 2. Hiring team input
 
@@ -99,6 +101,7 @@ The category labels are rough, because relevant people are often filed under ano
 
 ## Limits
 
+- Word 95 and older files, RTF and OpenDocument files are not read. They are listed with a request to save them as .docx or PDF, or skipped if the extension is not .pdf, .docx or .doc.
 - The parsing rules and models are built for English resumes.
 - Blinding cannot catch every clue to identity.
 - The dashboard has no login and listens on this computer only. Add sign-in, access control and a retention policy before sharing it across a team.

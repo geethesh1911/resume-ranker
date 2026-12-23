@@ -11,7 +11,7 @@ import pandas as pd
 import streamlit as st
 
 from ranker import explain, fairness, search, store
-from ranker.extract import extract_pdf
+from ranker.extract import extract
 from ranker.jd import IMPORTANT, MUST, NICE, parse_jd
 from ranker.parse import EDU_LABELS
 
@@ -31,11 +31,11 @@ def upload_folder(files) -> Path:
     wanted = set()
     for f in files:
         data = f.getvalue()
-        name = f"{Path(f.name).stem[:60]}_{hashlib.sha256(data).hexdigest()[:6]}.pdf"
+        name = f"{Path(f.name).stem[:60]}_{hashlib.sha256(data).hexdigest()[:6]}{Path(f.name).suffix.lower()}"
         wanted.add(name)
         if not (root / name).exists():
             (root / name).write_bytes(data)
-    for old in root.glob("*.pdf"):
+    for old in root.iterdir():
         if old.name not in wanted:
             old.unlink()
     return root
@@ -52,14 +52,14 @@ def get_index(folder: str, pools: tuple, fingerprint: str) -> search.Index:
 
 def read_new_files(folder: Path) -> None:
     if store.pending(folder):
-        bar = st.progress(0.0, "Reading PDFs")
-        store.ingest_in_subprocess(folder, lambda d, t: bar.progress(d / t, f"Reading PDFs: {d:,} of {t:,}"))
+        bar = st.progress(0.0, "Reading resumes")
+        store.ingest_in_subprocess(folder, lambda d, t: bar.progress(d / t, f"Reading resumes: {d:,} of {t:,}"))
         bar.empty()
 
 
 def fingerprint(folder: Path) -> str:
     items = []
-    for p in store.list_pdfs(folder):
+    for p in store.list_resumes(folder):
         s = p.stat()
         items.append((str(p), s.st_size, s.st_mtime))
     return hashlib.sha256(json.dumps(items).encode()).hexdigest()
@@ -74,18 +74,18 @@ with st.sidebar:
     source = st.radio("Where are the resumes?", ["Folder", "Upload"], horizontal=True)
     folder, pools = None, ()
     if source == "Folder":
-        path = st.text_input("Folder with PDF files", str(ROOT / "resumes"), help="Subfolders are included.")
+        path = st.text_input("Folder with PDF or Word files", str(ROOT / "resumes"), help="Subfolders are included.")
         folder = Path(path.strip().strip('"')).expanduser().resolve() if path.strip() else None
         if folder and not folder.is_dir():
             st.error("That folder does not exist.")
             folder = None
         elif folder:
-            subs = sorted({p.relative_to(folder).parts[0] for p in store.list_pdfs(folder) if len(p.relative_to(folder).parts) > 1})
+            subs = sorted({p.relative_to(folder).parts[0] for p in store.list_resumes(folder) if len(p.relative_to(folder).parts) > 1})
             if subs:
                 pools = tuple(st.multiselect("Limit to these subfolders", subs, placeholder="All subfolders",
                                              help="For example one folder per opening. The folder name never affects the score."))
     else:
-        files = st.file_uploader("PDF resumes", type=["pdf"], accept_multiple_files=True)
+        files = st.file_uploader("PDF or Word resumes", type=["pdf", "docx", "doc"], accept_multiple_files=True)
         folder = upload_folder(files) if files else None
 
     st.header("What counts")
@@ -104,13 +104,13 @@ with st.sidebar:
 st.subheader("1. Job description")
 left, right = st.columns([3, 1])
 with right:
-    jd_file = st.file_uploader("Or upload it", type=["pdf", "txt"])
+    jd_file = st.file_uploader("Or upload it", type=["pdf", "docx", "doc", "txt"])
     example = st.selectbox("Or try an example", ["None", *EXAMPLES])
 preset = ""
 if jd_file:
     data = jd_file.getvalue()
-    if jd_file.name.lower().endswith(".pdf"):
-        got = extract_pdf(data)
+    if not jd_file.name.lower().endswith(".txt"):
+        got = extract(data)
         preset = got["text"]
         if not preset:
             st.error(f"Could not read that job description: {got['reason']}.")
@@ -162,8 +162,8 @@ signature = hashlib.sha256(json.dumps([query.__dict__, str(folder), pools], defa
 
 if st.button("Rank resumes", type="primary", disabled=folder is None):
     try:
-        if not store.list_pdfs(folder):
-            st.error("There are no PDF files in that folder.")
+        if not store.list_resumes(folder):
+            st.error("There are no PDF or Word files in that folder.")
         else:
             read_new_files(folder)
             with st.spinner("Scoring candidates"):
@@ -249,9 +249,10 @@ if view == "Evidence":
         st.caption("Strong and Partial count as met. Weak means a loose or indirect mention. Not found means the resume shows no evidence, "
                    "although the candidate may still have the skill.")
         a, b = st.columns([1, 3])
-        pdf = Path(row["doc"]["path"])
-        if pdf.exists():
-            a.download_button("Original PDF", pdf.read_bytes(), f"{label(row['doc']).removesuffix('.pdf')}.pdf", "application/pdf",
+        original = Path(row["doc"]["path"])
+        if original.exists():
+            a.download_button("Original file", original.read_bytes(), f"{label(row['doc']).removesuffix(original.suffix)}{original.suffix}",
+                              "application/octet-stream",
                               help="The original is not blinded.")
         models = explain.local_models()
         if models:

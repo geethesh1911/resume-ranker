@@ -1,18 +1,22 @@
-"""PDF bytes -> clean text plus warnings. Never raises on a bad file."""
+"""PDF or Word bytes -> clean text plus warnings. Never raises on a bad file."""
 from __future__ import annotations
 
 import re
 import unicodedata
+import zipfile
 from datetime import date
 
 import numpy as np
 import pymupdf
+
+from . import word
 
 pymupdf.TOOLS.mupdf_display_errors(False)
 pymupdf.TOOLS.mupdf_display_warnings(False)
 
 MAX_BYTES = 20 * 1024 * 1024
 MAX_PAGES = 15
+MAX_CHARS = 60_000       # the same limit for Word files, which do not store page breaks
 MIN_CHARS = 200          # below this there is not enough text to judge anyone fairly
 MIN_PAGE_CHARS = 40      # a page with less than this and an image is treated as a scan
 
@@ -67,15 +71,31 @@ def _visible_text(page) -> tuple[str, int]:
     return "\n".join(lines), hidden
 
 
-def _ocr_page(page) -> str:
+def _ocr_pixmap(pix) -> str:
     global _ocr
     if _ocr is None:
         from rapidocr_onnxruntime import RapidOCR
         _ocr = RapidOCR()
-    pix = page.get_pixmap(dpi=200, colorspace=pymupdf.csRGB)
     img = np.frombuffer(pix.samples, np.uint8).reshape(pix.height, pix.width, 3)
     result, _ = _ocr(img)
     return "\n".join(r[1] for r in result or [])
+
+
+def _ocr_page(page) -> str:
+    return _ocr_pixmap(page.get_pixmap(dpi=200, colorspace=pymupdf.csRGB))
+
+
+def _ocr_image(data: bytes) -> str:
+    """Text in a picture, or '' for logos, photos and formats that cannot be opened."""
+    try:
+        pix = pymupdf.Pixmap(data)
+    except Exception:
+        return ""
+    if pix.width < 500 or pix.height < 500 or pix.width * pix.height > 50_000_000:
+        return ""
+    if pix.colorspace is None or pix.colorspace.n != 3:
+        pix = pymupdf.Pixmap(pymupdf.csRGB, pix)
+    return _ocr_pixmap(pymupdf.Pixmap(pix, 0) if pix.alpha else pix)
 
 
 def _pdf_date(doc) -> date | None:
@@ -134,3 +154,48 @@ def extract_pdf(data: bytes) -> dict:
     if len(out["text"]) < MIN_CHARS:
         return out | {"reason": f"Almost no readable text ({len(out['text'])} characters)"}
     return out | {"status": "ok"}
+
+
+def extract_word(data: bytes) -> dict:
+    """The same result as extract_pdf, for .docx and .doc files."""
+    out = {"status": "unreadable", "reason": "", "text": "", "pages": 0, "flags": [], "created": None}
+    if len(data) > MAX_BYTES:
+        return out | {"reason": f"The file is larger than {MAX_BYTES // 2**20} MB"}
+    try:
+        got = (word.read_docx if data[:2] == b"PK" else word.read_doc)(data)
+        text = clean_text(got["text"])
+        if len(text) < MIN_CHARS:                        # a scan pasted into a Word file
+            scanned = [t for t in map(_ocr_image, got["images"]) if t]
+            if scanned:
+                text = clean_text("\n".join([text, *scanned]))
+                out["flags"].append(f"Scanned: {len(scanned)} picture(s) read with OCR, so check for misread text")
+    except word.Locked:
+        return out | {"reason": "Password-protected Word file"}
+    except word.NotWord:
+        return out | {"reason": "Not a Word file this app can read. Save it as .docx or PDF"}
+    except zipfile.BadZipFile:
+        return out | {"reason": "Damaged Word file (BadZipFile)"}
+    except Exception as e:
+        return out | {"reason": f"Damaged Word file ({type(e).__name__})"}
+
+    if len(text) > MAX_CHARS:
+        text = text[:MAX_CHARS]
+        out["flags"].append(f"Only the first {MAX_CHARS:,} characters were read")
+    out |= {"text": text, "created": got["created"].isoformat() if got["created"] else None}
+    if got["hidden"] >= 20:
+        out["flags"].append(f"Hidden text ignored ({got['hidden']} characters a reader cannot see)")
+    if got["unsure"] >= 20:
+        out["flags"].append(f"Very light text was counted ({got['unsure']} characters), so check it is visible in the original")
+    if len(text) < MIN_CHARS:
+        return out | {"reason": f"Almost no readable text ({len(text)} characters)"}
+    return out | {"status": "ok"}
+
+
+def extract(data: bytes) -> dict:
+    """Chooses the reader from the content, because file extensions are often wrong."""
+    if data and b"%PDF" not in data[:1024]:
+        if data[:4] == b"PK\x03\x04" or data[:8] == b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1":
+            return extract_word(data)
+        kind = "An RTF file. Save it as .docx or PDF" if data.lstrip()[:5] == b"{\\rtf" else "Not a PDF or Word file, although the file name says it is"
+        return {"status": "unreadable", "reason": kind, "text": "", "pages": 0, "flags": [], "created": None}
+    return extract_pdf(data)

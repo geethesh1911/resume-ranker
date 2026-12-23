@@ -1,4 +1,4 @@
-"""Reads a folder of PDFs once and caches the result, keyed by file content.
+"""Reads a folder of PDF and Word resumes once and caches the result, keyed by file content.
 
 Run as `python -m ranker.store FOLDER`. The dashboard starts it as a separate process because PyMuPDF
 is not thread-safe and Streamlit scripts cannot safely start worker processes themselves on Windows.
@@ -16,6 +16,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 CACHE = Path(os.environ.get("RANKER_CACHE", ROOT / ".cache"))
+SUFFIXES = (".pdf", ".docx", ".doc")
 VERSION = "6"          # bump when extraction, parsing or blinding changes
 
 
@@ -30,9 +31,9 @@ def connect() -> sqlite3.Connection:
 
 
 def process_bytes(data: bytes) -> dict:
-    from .extract import extract_pdf
+    from .extract import extract
     from .parse import parse_resume
-    ex = extract_pdf(data)
+    ex = extract(data)
     record = {k: ex[k] for k in ("status", "reason", "pages", "flags")}
     if ex["status"] == "ok":
         try:
@@ -52,8 +53,9 @@ def _process(path: str) -> tuple[str, str, dict, int, float]:
     return path, hashlib.sha256(data).hexdigest(), process_bytes(data), st.st_size, st.st_mtime
 
 
-def list_pdfs(folder: Path) -> list[Path]:
-    return sorted(p for p in Path(folder).resolve().rglob("*") if p.suffix.lower() == ".pdf" and p.is_file())
+def list_resumes(folder: Path) -> list[Path]:
+    return sorted(p for p in Path(folder).resolve().rglob("*")
+                  if p.suffix.lower() in SUFFIXES and not p.name.startswith("~$") and p.is_file())      # ~$ is Word's lock file
 
 
 def pending(folder: Path) -> list[str]:
@@ -62,7 +64,7 @@ def pending(folder: Path) -> list[str]:
         "SELECT f.path, f.size, f.mtime FROM files f JOIN docs d ON d.sha = f.sha AND d.version = ?", (VERSION,))}
     db.close()
     todo = []
-    for p in list_pdfs(folder):
+    for p in list_resumes(folder):
         try:
             st = p.stat()
         except OSError:
@@ -107,12 +109,12 @@ def ingest_in_subprocess(folder: Path, report=lambda done, total: None) -> None:
 
 
 def load(folder: Path) -> list[dict]:
-    """Every PDF in the folder as a record. Files that could not be read are included, with a reason."""
+    """Every resume in the folder as a record. Files that could not be read are included, with a reason."""
     folder, db, out = Path(folder).resolve(), connect(), []
     rows = {p: (sha, data) for p, sha, data in db.execute(
         "SELECT f.path, f.sha, d.data FROM files f JOIN docs d ON d.sha = f.sha AND d.version = ?", (VERSION,))}
     db.close()
-    for p in list_pdfs(folder):
+    for p in list_resumes(folder):
         sha, data = rows.get(str(p), ("", None))
         rec = json.loads(data) if data else {"status": "unreadable", "reason": "File could not be opened", "flags": []}
         rel = p.relative_to(folder)
