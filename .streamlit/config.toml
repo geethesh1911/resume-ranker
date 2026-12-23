@@ -1,0 +1,14 @@
+[server]
+address = "localhost"          # resumes are personal data: do not expose the app to the network by default
+headless = true
+fileWatcherType = "none"
+maxUploadSize = 200
+
+[browser]
+gatherUsageStats = false
+
+[theme]
+primaryColor = "#2a78d6"
+
+[runner]
+magicEnabled = false

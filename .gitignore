@@ -1,0 +1,10 @@
+resumes/
+.cache/
+__pycache__/
+.pytest_cache/
+.venv/
+venv/
+*.pdf
+*.zip
+.env
+.streamlit/secrets.toml

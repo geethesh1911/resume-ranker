@@ -1,0 +1,66 @@
+"""Drives the dashboard itself, without a browser."""
+import shutil
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("streamlit")
+pytest.importorskip("sentence_transformers")
+from streamlit.testing.v1 import AppTest
+
+ROOT = Path(__file__).resolve().parent.parent
+SAMPLE = ROOT / "resumes"
+pytestmark = pytest.mark.skipif(not SAMPLE.is_dir(), reason="sample resumes not present")
+
+
+@pytest.fixture(scope="module")
+def folder(tmp_path_factory):
+    d = tmp_path_factory.mktemp("cv")
+    for pool in ("ACCOUNTANT", "CHEF"):
+        (d / pool).mkdir()
+        for p in sorted((SAMPLE / pool).glob("*.pdf"))[:12]:
+            shutil.copy(p, d / pool)
+    (d / "broken.pdf").write_bytes(b"not a pdf")
+    return d
+
+
+def start(folder):
+    at = AppTest.from_file(str(ROOT / "app.py"), default_timeout=110).run()
+    at.sidebar.text_input[0].set_value(str(folder))
+    return at
+
+
+def button(at, label):
+    return next(b for b in at.button if b.label == label)
+
+
+def test_full_run(folder):
+    at = start(folder)
+    next(s for s in at.selectbox if s.label == "Or try an example").select("Accountant").run()
+    button(at, "Rank resumes").click().run()
+    assert not at.exception, at.exception
+    table = next(d.value for d in at.dataframe if "Match" in d.value)
+    assert len(table) == 15 and list(table["Match"]) == sorted(table["Match"], reverse=True)
+    assert all(str(c).startswith("C-") for c in table["Candidate"])                  # blind by default
+    at.session_state["view"] = "Left out"
+    at.run()
+    assert any("Not a PDF" in str(d.value.values) for d in at.dataframe if "Reason" in d.value)
+    at.session_state["view"] = "Evidence"
+    at.run()
+    assert not at.exception and any("Quote from the resume" in d.value for d in at.dataframe)
+    at.session_state["view"] = "Fairness check"
+    at.run()
+    button(at, "Run the check").click().run()
+    assert at.session_state["view"] == "Fairness check"
+    assert not at.exception and any("Largest score change" in s.value for s in [*at.success, *at.error])
+    at.sidebar.slider[0].set_value(10).run()
+    assert any("settings have changed" in w.value for w in at.warning)
+
+
+def test_missing_folder_and_empty_folder(tmp_path):
+    at = start(tmp_path / "nope").run()
+    assert at.sidebar.error and not at.exception
+    at = start(tmp_path)
+    next(s for s in at.selectbox if s.label == "Or try an example").select("Chef").run()
+    button(at, "Rank resumes").click().run()
+    assert any("no PDF files" in e.value for e in at.error) and not at.exception
