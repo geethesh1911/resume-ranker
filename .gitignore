@@ -11,3 +11,5 @@ venv/
 *.zip
 .env
 .streamlit/secrets.toml
+.ruff_cache/
+*.egg-info/

@@ -3,6 +3,7 @@
 Both readers return {text, hidden, unsure, created, images}. `hidden` counts characters a reader cannot see,
 which are left out. `unsure` counts very light text on a background that could not be worked out, which is kept.
 """
+
 from __future__ import annotations
 
 import io
@@ -15,11 +16,26 @@ from datetime import date
 import olefile
 from lxml import etree
 
-MAX_PART = 50 * 1024 * 1024        # unpacked size of one part, against zip bombs
+MAX_PART = 50 * 1024 * 1024  # unpacked size of one part, against zip bombs
 MAX_IMAGES = 15
 WHITE = 255
-_HIGHLIGHT = {"black": 0, "darkBlue": 14, "darkRed": 38, "darkGreen": 75, "darkMagenta": 52, "darkCyan": 90, "blue": 29,
-              "red": 76, "darkYellow": 113, "darkGray": 128, "magenta": 105, "green": 150, "cyan": 179, "lightGray": 192, "yellow": 226}
+_HIGHLIGHT = {
+    "black": 0,
+    "darkBlue": 14,
+    "darkRed": 38,
+    "darkGreen": 75,
+    "darkMagenta": 52,
+    "darkCyan": 90,
+    "blue": 29,
+    "red": 76,
+    "darkYellow": 113,
+    "darkGray": 128,
+    "magenta": 105,
+    "green": 150,
+    "cyan": 179,
+    "lightGray": 192,
+    "yellow": 226,
+}
 
 
 class Locked(Exception):
@@ -38,6 +54,7 @@ def _plausible(year: int, month: int) -> date | None:
 
 
 # ---------- .docx ----------
+
 
 def _ln(el) -> str:
     return el.tag.rsplit("}", 1)[-1] if isinstance(el.tag, str) else ""
@@ -116,7 +133,9 @@ class _Docx:
         for r in self.xml(path):
             if _ln(r) == "Relationship" and r.get("TargetMode") != "External":
                 target = r.get("Target") or ""
-                target = target.lstrip("/") if target.startswith("/") else posixpath.normpath(posixpath.join(folder, target))
+                target = (
+                    target.lstrip("/") if target.startswith("/") else posixpath.normpath(posixpath.join(folder, target))
+                )
                 out.append(((r.get("Type") or "").rsplit("/", 1)[-1], target))
         return out
 
@@ -158,7 +177,7 @@ class _Docx:
             seen.add(key)
             out.append(self.styles[key])
             key = self.styles[key][0]
-        return out[::-1]                                            # base style first
+        return out[::-1]  # base style first
 
     def visible(self, text: str, fmt: dict, background: int | None) -> bool:
         n = len(text.strip())
@@ -214,7 +233,7 @@ class _Docx:
         def walk(el, fmt):
             for c in el:
                 name = _ln(c)
-                if name in ("del", "moveFrom", "pPr", "rPr", "instrText"):   # deleted tracked changes, field codes
+                if name in ("del", "moveFrom", "pPr", "rPr", "instrText"):  # deleted tracked changes, field codes
                     continue
                 if name == "r":
                     rpr, own = _child(c, "rPr"), dict(fmt)
@@ -232,7 +251,7 @@ class _Docx:
                 elif name == "noBreakHyphen":
                     line.append("-")
                 elif name == "txbxContent":
-                    boxes.extend(self.blocks(c, None))                 # shape fills are not resolved
+                    boxes.extend(self.blocks(c, None))  # shape fills are not resolved
                 elif name == "AlternateContent":
                     walk(self.choice(c), fmt)
                 elif name == "anchor" and any(_ln(d) == "docPr" and d.get("hidden") in ("1", "true") for d in c):
@@ -249,7 +268,7 @@ class _Docx:
         if "docProps/core.xml" not in self.names:
             return None
         found = {_ln(e): e.text or "" for e in self.xml("docProps/core.xml")}
-        for key in ("modified", "created"):              # a file made from a template keeps the template's creation date
+        for key in ("modified", "created"):  # a file made from a template keeps the template's creation date
             value = found.get(key, "")
             if value[:4].isdigit() and value[5:7].isdigit():
                 d = _plausible(int(value[:4]), int(value[5:7]))
@@ -270,33 +289,49 @@ def read_docx(data: bytes) -> dict:
         raise NotWord
     page = None if _child(root, "background") is not None else WHITE
     edges = []
-    for names in (d.headers, d.footers):                 # first-page and running headers often repeat each other
+    for names in (d.headers, d.footers):  # first-page and running headers often repeat each other
         seen = []
         for n in names:
             if n in d.names:
                 seen += [line for line in d.blocks(d.xml(n), page) if line not in seen]
         edges.append(seen)
     lines = edges[0] + d.blocks(body, page) + edges[1]
-    return {"text": "\n".join(lines), "hidden": d.hidden, "unsure": d.unsure, "created": d.saved(), "images": d.images()}
+    return {
+        "text": "\n".join(lines),
+        "hidden": d.hidden,
+        "unsure": d.unsure,
+        "created": d.saved(),
+        "images": d.images(),
+    }
 
 
 # ---------- .doc (Word 97 to 2003) ----------
 
 _OPERAND = {0: 1, 1: 1, 2: 2, 3: 4, 4: 2, 5: 2, 7: 3}
 _SHADING = (b"\x4d\xc6", b"\x12\xd6", b"\x16\xd6", b"\x0c\xd6", b"\x71\xca", b"\x0c\x2a", b"\x2d\x44", b"\x66\x48")
-_SPACED = str.maketrans({"\r": "\n", "\x07": "\n", "\x0b": "\n", "\x0c": "\n", "\t": " ", "\x1e": "-", "\x1f": None,
-                         **{chr(c): None for c in (0, 1, 2, 3, 4, 5, 6, 8)}})
+_SPACED = str.maketrans(
+    {
+        "\r": "\n",
+        "\x07": "\n",
+        "\x0b": "\n",
+        "\x0c": "\n",
+        "\t": " ",
+        "\x1e": "-",
+        "\x1f": None,
+        **{chr(c): None for c in (0, 1, 2, 3, 4, 5, 6, 8)},
+    }
+)
 
 
 def _look(grpprl: bytes) -> str:
     """'' for normal text, or 'hidden', 'deleted' or 'light'."""
     out, i = "", 0
     while i + 2 <= len(grpprl):
-        code = int.from_bytes(grpprl[i: i + 2], "little")
+        code = int.from_bytes(grpprl[i : i + 2], "little")
         i += 2
         kind = code >> 13
         size = 1 + grpprl[i] if kind == 6 and i < len(grpprl) else _OPERAND.get(kind, 1)
-        value = grpprl[i: i + size]
+        value = grpprl[i : i + size]
         i += size
         if not value:
             break
@@ -315,15 +350,15 @@ def _char_runs(word: bytes, table: bytes, fc: int, size: int) -> tuple[list[int]
     """Start offsets of formatting runs, and how each looks."""
     starts, looks, n = [], [], (size - 4) // 8
     for k in range(max(n, 0)):
-        page = (int.from_bytes(table[fc + 4 * (n + 1) + 4 * k:][:4], "little") & 0x3FFFFF) * 512
-        block = word[page: page + 512]
+        page = (int.from_bytes(table[fc + 4 * (n + 1) + 4 * k :][:4], "little") & 0x3FFFFF) * 512
+        block = word[page : page + 512]
         if len(block) < 512:
             continue
         count = block[511]
         for j in range(min(count, 101)):
             at = 2 * block[4 * (count + 1) + j]
-            starts.append(int.from_bytes(block[4 * j: 4 * j + 4], "little"))
-            looks.append(_look(block[at + 1: at + 1 + block[at]]) if at else "")
+            starts.append(int.from_bytes(block[4 * j : 4 * j + 4], "little"))
+            looks.append(_look(block[at + 1 : at + 1 + block[at]]) if at else "")
     order = sorted(range(len(starts)), key=starts.__getitem__)
     return [starts[i] for i in order], [looks[i] for i in order]
 
@@ -372,7 +407,7 @@ def read_doc(data: bytes) -> dict:
     count = {"hidden": 0, "light": 0}
 
     def story(first: int, length: int) -> str:
-        out, fields = [], []                             # fields holds one flag per open field: still in its code?
+        out, fields = [], []  # fields holds one flag per open field: still in its code?
         for a, b, at, width in pieces:
             lo, hi = max(a, first), min(b, first + length)
             if lo >= hi:
@@ -402,5 +437,10 @@ def read_doc(data: bytes) -> dict:
     after = main + notes + heads + macros + comments + ends
     text = "\n".join([story(main + notes, heads), story(0, main), story(after, boxes)])
     light = count["light"]
-    return {"text": text, "hidden": count["hidden"] + (light if plain else 0), "unsure": 0 if plain else light,
-            "created": created, "images": iter(())}
+    return {
+        "text": text,
+        "hidden": count["hidden"] + (light if plain else 0),
+        "unsure": 0 if plain else light,
+        "created": created,
+        "images": iter(()),
+    }

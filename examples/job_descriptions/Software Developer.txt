@@ -1,0 +1,18 @@
+Software Developer
+
+Responsibilities
+- Build and maintain internal web applications and system integrations
+- Write automated tests and review code
+- Work with business teams to turn requirements into working software
+
+Requirements
+- 3+ years of software development experience
+- Bachelor's degree in Computer Science or related field
+- C#, Java or Python
+- SQL and relational databases
+- REST APIs
+- Git version control
+
+Nice to have
+- Azure or AWS
+- Experience integrating with SAP or another ERP system

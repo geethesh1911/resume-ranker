@@ -9,5 +9,5 @@ scipy>=1.11
 numpy>=1.26
 pandas>=2.0
 requests>=2.31
+python-dotenv>=1.0
 rapidocr-onnxruntime>=1.4 ; python_version < "3.13"
-pytest>=8.0

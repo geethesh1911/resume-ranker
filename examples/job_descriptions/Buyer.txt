@@ -1,0 +1,16 @@
+Buyer
+
+Responsibilities
+- Source materials, compare supplier quotes and place purchase orders
+- Negotiate prices, contracts and delivery terms
+- Track supplier performance and resolve late or incorrect deliveries
+
+Requirements
+- 3+ years of purchasing or procurement experience
+- Inventory and supply chain knowledge
+- SAP or another ERP system
+- Microsoft Excel
+
+Nice to have
+- Bachelor's degree in Business or Supply Chain Management
+- CPSM certification
