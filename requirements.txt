@@ -1,4 +1,4 @@
-streamlit>=1.50
+streamlit>=1.69
 pymupdf>=1.24
 lxml>=5.0
 olefile>=0.47

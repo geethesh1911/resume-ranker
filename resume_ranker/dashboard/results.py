@@ -11,11 +11,23 @@ import streamlit as st
 from ..ingestion.parse import EDU_LABELS
 from ..llm import client, judge, summary
 from ..ranking import fairness
-from ..ranking.jd import MUST
+from ..ranking.jd import IMPORTANT, MUST, NICE
 
 SPOT_CHECK = 20
+YEARS = "Experience (years)"
 FAIRNESS_MAX = 50  # the check rescores seven copies of every resume
 PARTS = {"requirements": "Requirements", "role": "Similar roles", "experience": "Experience", "education": "Education"}
+
+
+def _numbered(labels: list[str]) -> dict[str, str]:
+    """Labels in order, lowest first, as "3. Bachelor's". Without the number, tables would sort them alphabetically."""
+    return {label: f"{n}. {label}" for n, label in enumerate(labels)}
+
+
+EDUCATION = _numbered([EDU_LABELS[level] for level in sorted(EDU_LABELS)])
+IMPORTANCE = _numbered([NICE, IMPORTANT, MUST])
+LEVELS = _numbered(["Not found", "Weak", "Partial", "Strong"])
+CHECKS = _numbered(["Not needed", *(judge.LABELS[verdict] for verdict in ("not_shown", "partly", "met"))])
 
 
 def show(run: dict, wanted: int, is_current: bool) -> None:
@@ -88,15 +100,29 @@ def _second_stage_form(out: dict, wanted: int, models: list[client.Model]) -> No
         bar.empty()
 
 
-def _table(rows: list[dict], **options) -> None:
+def _table(rows: list[dict], column_config: dict | None = None, **options) -> None:
+    """Keep numbers as numbers and unknown ones as None, so that sorting a column works."""
     if rows:
-        st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch", **options)
+        config = {YEARS: st.column_config.NumberColumn(format="%g")} | (column_config or {})
+        frame = _frame(rows)
+        st.dataframe(frame, hide_index=True, width="stretch", placeholder="Unknown", column_config=config, **options)
     else:
         st.caption("None.")
 
 
-def _years(doc: dict) -> str:
-    return "Unknown" if doc["years"] is None else f"{doc['years']:g} yrs"
+def _frame(rows: list[dict]) -> pd.DataFrame:
+    frame = pd.DataFrame(rows)
+    return frame.astype({YEARS: "float64"}) if YEARS in frame else frame  # stays a number if every value is unknown
+
+
+def _background(doc: dict) -> dict:
+    return {YEARS: doc["years"], "Education": EDUCATION[EDU_LABELS[doc["education"]]]}
+
+
+def _csv(rows: list[dict]) -> bytes:
+    # A leading apostrophe stops spreadsheet programs from running text such as =cmd() as a formula.
+    frame = _frame(rows).map(lambda v: "'" + v if isinstance(v, str) and v[:1] in "=+-@" else v)
+    return frame.to_csv(index=False).encode("utf-8-sig")
 
 
 # ---------- views ----------
@@ -117,9 +143,7 @@ def _shortlist(out: dict, top: list[dict], short: bool) -> None:
     )
     columns = {"Rank": st.column_config.NumberColumn(width="small"), "Match": match}
     _table(rows, height=38 + 35 * min(len(rows), 25), column_config=columns)
-    # A leading apostrophe stops spreadsheet programs from running text such as =cmd() as a formula.
-    safe = pd.DataFrame(rows).map(lambda v: "'" + v if isinstance(v, str) and v[:1] in "=+-@" else v)
-    st.download_button("Download as CSV", safe.to_csv(index=False).encode("utf-8-sig"), "shortlist.csv", "text/csv")
+    st.download_button("Download as CSV", _csv(rows), "shortlist.csv", "text/csv")
 
 
 def _shortlist_row(rank: int, row: dict) -> dict:
@@ -133,9 +157,8 @@ def _shortlist_row(rank: int, row: dict) -> dict:
         "Candidate": doc["file"],
         "Match": row["score"],
         **checked,
-        "Must-haves": f"{sum(musts)} of {len(musts)}" if musts else "None set",
-        "Experience": _years(doc),
-        "Education": EDU_LABELS[doc["education"]],
+        **({f"Must-haves met (of {len(musts)})": sum(musts)} if musts else {}),
+        **_background(doc),
         "Strongest evidence": ", ".join(e["requirement"] for e in strong[:3]) or "None",
         "No evidence for": ", ".join(absent) or "Nothing",
         "Check by hand": "; ".join(row["flags"]) or "Nothing",
@@ -155,10 +178,10 @@ def _evidence(run: dict, top: list[dict], models: list[client.Model], checked: b
     rows = [
         {
             "Requirement": e["requirement"],
-            "Importance": e["importance"],
-            "Evidence": e["level"],
+            "Importance": IMPORTANCE[e["importance"]],
+            "Evidence": LEVELS[e["level"]],
             "Score": e["score"],
-            **({"Model check": e.get("check", "Not needed")} if checked else {}),
+            **({"Model check": CHECKS[e.get("check", "Not needed")]} if checked else {}),
             "Found in": e["section"].title(),
             "Quote from the resume": e["quote"],
         }
@@ -203,7 +226,7 @@ def _left_out(run: dict, second: dict | None, wanted: int) -> None:
     st.markdown("**Could not be read.** These need a person to look at them.")
     _table([{"File": r["file"], "Reason": r["reason"]} for r in index.unreadable])
     st.markdown("**Left out by your filters**")
-    _table([{"Candidate": f["doc"]["file"], "Reason": f["reason"]} for f in out["filtered"]])
+    _table([{"Candidate": f["doc"]["file"], "Reason": f["reason"], **_background(f["doc"])} for f in out["filtered"]])
     if second:
         st.markdown("**Considered, but not shortlisted.** Look at the ones just below the cut.")
         rest = second["results"][wanted:]
@@ -221,7 +244,7 @@ def _spot_check(run: dict, second: dict) -> None:
         f"**Spot check.** {len(sample)} random resumes out of the {len(unseen):,} that were never considered. "
         "If you find good candidates here, consider more candidates."
     )
-    _table([{"Candidate": d["file"], "Experience": _years(d), "Education": EDU_LABELS[d["education"]]} for d in sample])
+    _table([{"Candidate": d["file"], **_background(d)} for d in sample])
 
 
 def _fairness(query, top: list[dict]) -> None:
@@ -231,11 +254,15 @@ def _fairness(query, top: list[dict]) -> None:
     )
     if len(top) > FAIRNESS_MAX:
         st.caption(f"Checks the first {FAIRNESS_MAX} candidates.")
+    checked = [r["doc"] for r in top[:FAIRNESS_MAX]]
+    ids = [doc["id"] for doc in checked]
     if top and st.button("Run the check"):
         with st.spinner("Scoring the rewritten resumes"):
-            st.session_state.fairness = fairness.name_swap_test([r["doc"] for r in top[:FAIRNESS_MAX]], query)
-    found = st.session_state.get("fairness")
-    if found:
+            st.session_state.fairness = ids, fairness.name_swap_test(checked, query)
+    checked_ids, found = st.session_state.get("fairness", ([], []))
+    if found and checked_ids != ids:
+        st.info("The shortlist has changed since the last check. Run it again.")
+    elif found:
         worst = max(f["spread"] for f in found)
         show = st.success if worst <= 1 else st.error
         show(f"Largest score change caused by identity: {worst:g} points out of 100.")
@@ -244,9 +271,7 @@ def _fairness(query, top: list[dict]) -> None:
         else:
             st.error("The language model check would read different text for some identities.")
         files = {r["doc"]["id"]: r["doc"]["file"] for r in top}
-        _table(
-            [{"Candidate": files.get(f["id"], f["id"]), "Largest change": f["spread"], **f["scores"]} for f in found]
-        )
+        _table([{"Candidate": files[f["id"]], "Largest change": f["spread"], **f["scores"]} for f in found])
     st.caption(
         "This checks direct identity signals only. It cannot show whether the job description itself, or past career "
         "opportunities, favour one group. For that, compare selection rates by group using voluntary self-reported data."

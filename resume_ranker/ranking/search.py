@@ -116,9 +116,10 @@ def _needs(q: Query) -> list[_Need]:
         rows = [{"requirement": (q.title or q.text)[:300], "importance": MUST}]
     needs = []
     for r in rows:
-        name, importance = str(r["requirement"]).strip(), r.get("importance") or IMPORTANT
+        name, importance = str(r["requirement"]).strip(), r.get("importance")
+        importance = importance if importance in WEIGHTS else IMPORTANT  # an edited row can be left blank
         is_language = any(re.search(rf"\b{language}\b", name, re.I) for language in LANGUAGES)
-        weight = WEIGHTS.get(importance, WEIGHTS[IMPORTANT])
+        weight = WEIGHTS[importance]
         needs.append(_Need(name, importance, weight, is_language, bool(_DEGREE.search(name)), stems(name)))
     return needs
 
