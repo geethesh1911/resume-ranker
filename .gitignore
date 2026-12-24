@@ -1,15 +1,11 @@
 resumes/
 .cache/
 __pycache__/
-.pytest_cache/
 .venv/
 venv/
 *.pdf
 *.doc
 *.docx
-!tests/data/*
 *.zip
 .env
 .streamlit/secrets.toml
-.ruff_cache/
-*.egg-info/

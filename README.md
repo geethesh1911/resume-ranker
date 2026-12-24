@@ -53,9 +53,6 @@ resume_ranker/
     judge.py                Check for borderline candidates
     summary.py              Written summary of one candidate
   dashboard/                The page: inputs.py and results.py
-evaluation/                 Accuracy of the ranking and of language models
-examples/job_descriptions/  Samples offered in the dashboard
-tests/
 ```
 
 ## How it works
@@ -99,19 +96,6 @@ You always see the original resume text, and so do keyword filters and written s
 - The **Fairness check** view writes seven identities into the work history and education of the shortlisted resumes and scores them again. The score should not move.
 
 These steps do not prove the tool is fair. It cannot recognise every clue to identity, and a biased job description gives a biased ranking. Keyword filters search the original text, so do not use them for names, schools or groups. Before real use, compare selection rates by group with voluntary self-reported data, have recruiters judge a sample, and ask legal counsel which hiring-AI rules apply to you.
-
-## Development
-
-```
-uv pip install --python C:\venvs\ranker\Scripts\python.exe -r requirements-dev.txt
-python -m pytest
-python -m ruff check .
-python -m ruff format .
-python -m evaluation.ranking
-python -m evaluation.language_models
-```
-
-`evaluation.ranking` needs sample resumes sorted into folders by occupation. `evaluation.language_models` compares every language model that is set up, or only the ones you name.
 
 ## Privacy
 

@@ -18,7 +18,7 @@ GROQ_MODELS = "openai/gpt-oss-120b,openai/gpt-oss-20b,qwen/qwen3.8-27b"
 GOOGLE_URL = "https://generativelanguage.googleapis.com/v1beta/openai"
 GOOGLE_MODELS = "gemini-3.5-flash-lite,gemini-3.8-flash,gemini-helium"
 OLLAMA_URL = "http://127.0.0.1:11434"  # not "localhost", which costs 2 seconds per request on Windows
-OLLAMA_PREFERRED = ("gemma4:e4b-it-qat", "gemma4:e4b")  # judged evidence best in evaluation/language_models.py
+OLLAMA_PREFERRED = ("gemma4:e4b-it-qat", "gemma4:e4b")  # judged evidence best in our comparison
 
 ATTEMPTS = 5
 MAX_WAIT = 60  # seconds between attempts

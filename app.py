@@ -21,7 +21,7 @@ st.caption(
 with st.sidebar:
     pool = inputs.choose_resumes(ROOT / "resumes")
     weights = inputs.choose_weights()
-jd_text = inputs.enter_job_description(ROOT / "examples" / "job_descriptions")
+jd_text = inputs.enter_job_description()
 query, wanted = inputs.edit_requirements(jd_text, weights)
 signature = inputs.signature(query, pool)
 inputs.rank_button(pool, query, signature)

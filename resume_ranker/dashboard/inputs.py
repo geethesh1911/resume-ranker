@@ -87,21 +87,14 @@ def choose_weights() -> dict:
 # ---------- job description ----------
 
 
-def enter_job_description(examples: Path) -> str:
+def enter_job_description() -> str:
     st.subheader("1. Job description")
-    files = {p.stem: p for p in sorted(examples.glob("*.txt"))}
     left, right = st.columns([3, 1])
-    with right:
-        uploaded = st.file_uploader("Or upload it", type=[*WORD_AND_PDF, "txt"])
-        example = st.selectbox("Or try an example", ["None", *files])
-    preset = ""
-    if uploaded:
-        preset = _read_job_description(uploaded)
-    elif example != "None":
-        preset = files[example].read_text(encoding="utf-8")
+    uploaded = right.file_uploader("Or upload it", type=[*WORD_AND_PDF, "txt"])
+    preset = _read_job_description(uploaded) if uploaded else ""
     text = left.text_area("Paste the job description", preset, height=260, key="jd_" + _short_hash(preset))
     if not text.strip():
-        st.info("Paste a job description, upload one, or pick an example to start.")
+        st.info("Paste a job description or upload one to start.")
         st.stop()
     return text
 
